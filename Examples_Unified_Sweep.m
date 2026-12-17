@@ -8,7 +8,8 @@
 %     ex<n>_nc_table.tex, ex<n>_gl_table.tex   rows for the NC / GL tables
 %     summary_rows.tex                         rows for tab:summary
 %     iters_time_rows.tex                      Picard iterations and CPU time
-%     ex<n>gl_convergence_error.pdf (n=1,2)    GL figure: convergence + pointwise error
+%     ex<n>gl_convergence_error.pdf (n=1,2)    GL figure: 3 panels
+%                                              (convergence + pointwise + 3D surface)
 %     efficiency_Nt.pdf                        error versus number of TIME nodes, 3 panels
 % Set runEx to run only some examples (Example 3 is the slowest).
 %
@@ -18,6 +19,9 @@
 % Gauss mesh), so N_t compares TIME nodes only.
 
 clear; clc; close all;
+
+% خاموش کردن هشدار exportgraphics برای محتوای برداری
+warning('off','MATLAB:exportgraphics:VectorizedContent');
 
 runEx = [1 2 3];
 kNC = [2 4];   kGL = [3 5];   kX = 10;   hxGL = 0.5;
@@ -72,27 +76,116 @@ for ie = runEx
     loglog(P.mNC+1,ENC(:,2),'o-','Color',colors(2,:),'LineWidth',1.3,'MarkerSize',5);
     loglog(kGL(1)*P.mGL,EGL(:,1),'s--','Color',colors(3,:),'LineWidth',1.3,'MarkerSize',5);
     loglog(kGL(2)*P.mGL,EGL(:,2),'s-','Color',colors(4,:),'LineWidth',1.3,'MarkerSize',5);
-    grid on; xlabel('time nodes N_t'); title(sprintf('Example %d',ie));
+     xlabel('time nodes N_t'); title(sprintf('Example %d',ie));
     if ie == runEx(1), ylabel('e'); legend('NC k=2','NC k=4','GL k=3','GL k=5','Location','southwest'); end
 
-    % GL figure for Examples 1 and 2 (convergence + pointwise error at t=T)
-    if ie <= 2
-        oG = solveWaveGL(P.F,P.L,P.uex,P.T,P.mGL(end-1),kGL(2),nBlocksX,kX,P.Xcore,P.padExtra,tol,maxIter,true);
-        err = abs(oG.uT - P.uex(P.T,oG.xT)); err(err==0) = eps;
-        h = P.T./P.mGL;
-        f = figure('Color','w','Units','centimeters','Position',[2 2 14 6]);
-        subplot(1,2,1);
-        loglog(h,EGL(:,1),'o-','LineWidth',1.6,'MarkerSize',6); hold on;
-        loglog(h,EGL(:,2),'s-','LineWidth',1.6,'MarkerSize',6);
-        loglog(h,EGL(1,1)*(h/h(1)).^(kGL(1)+1),'k--','LineWidth',1);
-        loglog(h,EGL(1,2)*(h/h(1)).^(kGL(2)+1),'k:','LineWidth',1.2);
-        grid on; xlabel('h = T/m'); ylabel('e_m');
-        legend(sprintf('k=%d',kGL(1)),sprintf('k=%d',kGL(2)),sprintf('h^{%d}',kGL(1)+1),sprintf('h^{%d}',kGL(2)+1),'Location','southeast');
-        subplot(1,2,2);
-        semilogy(oG.xT,err,'.-','Color',[0 0 0.8],'LineWidth',1,'MarkerSize',6);
-        grid on; xlabel('x'); ylabel('|u_h(T,x) - u(T,x)|');
-        set(findall(f,'-property','FontSize'),'FontSize',10);
-        exportgraphics(f,sprintf('ex%dgl_convergence_error.pdf',ie),'ContentType','vector');
+    % ---- Combined GL+NC figure for all examples: 6 panels (2x3) ----
+    if true
+        fprintf('Drawing combined GL+NC figure for Example %d...\n', ie);
+        try
+            % Solve GL
+            o3 = solveWaveGL(P.F,P.L,P.uex,P.T,P.mGL(end),kGL(2), ...
+                             nBlocksX,kX,P.Xcore,P.padExtra,tol,maxIter,true);
+            if ~isfield(o3,'tEval') || ~isfield(o3,'Uout')
+                error('solveWaveGL must return tEval, xOut, Uout fields.');
+            end
+            err = abs(o3.uT - P.uex(P.T,o3.xT)); err(err==0) = eps;
+            h = P.T./P.mGL;
+            [Tg3,Xg3] = ndgrid(o3.tEval, o3.xOut);
+            E3 = abs(o3.Uout - P.uex(Tg3,Xg3));
+            E3(E3 == 0) = eps;
+            L3 = log10(E3);
+
+            % Solve NC
+            o3NC = solveWaveNC(P.F,P.L,P.uex,P.T,kNC(2),P.mNC(end),P.Xcore,P.padExtra,tol,maxIter,true);
+            if ~isfield(o3NC,'tEval') || ~isfield(o3NC,'Uout')
+                error('solveWaveNC must return tEval, xOut, Uout fields.');
+            end
+            errNC = abs(o3NC.uT - P.uex(P.T,o3NC.xT)); errNC(errNC==0) = eps;
+            hNC = P.T./(P.mNC+1);
+            [TgNC,XgNC] = ndgrid(o3NC.tEval, o3NC.xOut);
+            ENC3 = abs(o3NC.Uout - P.uex(TgNC,XgNC));
+            ENC3(ENC3 == 0) = eps;
+            LNC3 = log10(ENC3);
+
+            % Create combined figure: 2 rows x 3 columns
+            f = figure('Color','w','Units','centimeters','Position',[2 2 20 11]);
+            hold on;
+
+            % === ROW 1: GL ===
+            % Panel (1,1): GL convergence
+            subplot(2,3,1);
+            loglog(h,EGL(:,1),'o-','LineWidth',1.6,'MarkerSize',6); hold on;
+            loglog(h,EGL(:,2),'s-','LineWidth',1.6,'MarkerSize',6);
+            loglog(h,EGL(1,1)*(h/h(1)).^(kGL(1)+1),'k--','LineWidth',1);
+            loglog(h,EGL(1,2)*(h/h(1)).^(kGL(2)+1),'k:','LineWidth',1.2);
+            hold off;
+            xlabel('h = T/m'); ylabel('e_m');
+            legend(sprintf('k=%d',kGL(1)),sprintf('k=%d',kGL(2)), ...
+                   sprintf('h^{%d}',kGL(1)+1),sprintf('h^{%d}',kGL(2)+1), ...
+                   'Location','southeast');
+            title('GL: convergence');
+
+            % Panel (1,2): GL pointwise error at t=T
+            subplot(2,3,2);
+            semilogy(o3.xT,err,'.','Color',[0 0 0.8],'LineWidth',1,'MarkerSize',6);
+            xlabel('x'); ylabel('|u_h(T,x) - u(T,x)|');
+            title('GL: error at t=T');
+
+            % Panel (1,3): GL 3D surface
+            subplot(2,3,3);
+            colormap(parula);
+            surf(Xg3, Tg3, L3, 'EdgeColor','none');
+            hold on;
+            % Draw red front edge only
+            plot3(Xg3(end,:), Tg3(end,:), L3(end,:), 'r-', 'LineWidth', 1.5);
+            hold off;
+            view(200, 10);
+            set(gca,'XDir','reverse');
+            xlabel('x'); ylabel('t'); zlabel('log_{10}|u_h - u|');
+            title(sprintf('GL: k=%d, m=%d',kGL(2),P.mGL(end)));
+
+            % === ROW 2: NC ===
+            % Panel (2,1): NC convergence
+            subplot(2,3,4);
+            loglog(hNC,ENC(:,1),'o-','LineWidth',1.6,'MarkerSize',6); hold on;
+            loglog(hNC,ENC(:,2),'s-','LineWidth',1.6,'MarkerSize',6);
+            loglog(hNC,ENC(1,1)*(hNC/hNC(1)).^(kNC(1)+2),'k--','LineWidth',1);
+            loglog(hNC,ENC(1,2)*(hNC/hNC(1)).^(kNC(2)+2),'k:','LineWidth',1.2);
+            hold off;
+            xlabel('h = T/(m+1)'); ylabel('e_m');
+            legend(sprintf('k=%d',kNC(1)),sprintf('k=%d',kNC(2)), ...
+                   sprintf('h^{%d}',kNC(1)+2),sprintf('h^{%d}',kNC(2)+2), ...
+                   'Location','southeast');
+            title('NC: convergence');
+
+            % Panel (2,2): NC pointwise error at t=T
+            subplot(2,3,5);
+            semilogy(o3NC.xT,errNC,'.','Color',[0.8 0 0],'LineWidth',1,'MarkerSize',6);
+            xlabel('x'); ylabel('|u_h(T,x) - u(T,x)|');
+            title('NC: error at t=T');
+
+            % Panel (2,3): NC 3D surface
+            subplot(2,3,6);
+            colormap(parula);
+            surf(XgNC, TgNC, LNC3, 'EdgeColor','none');
+            hold on;
+            % Draw red front edge only
+            plot3(XgNC(end,:), TgNC(end,:), LNC3(end,:), 'r-', 'LineWidth', 1.5);
+            hold off;
+            view(200, 10);
+            set(gca,'XDir','reverse');
+            xlabel('x'); ylabel('t'); zlabel('log_{10}|u_h - u|');
+            title(sprintf('NC: k=%d, m=%d',kNC(2),P.mNC(end)));
+
+            set(findall(f,'-property','FontSize'),'FontSize',10);
+            exportgraphics(f,sprintf('ex%d_convergence_error.pdf',ie), ...
+                           'ContentType','image','Resolution',300);
+            fprintf('Saved ex%d_convergence_error.pdf\n', ie);
+        catch ME
+            fprintf(2,'ERROR in Example %d combined figure: %s\n', ie, ME.message);
+            close all;
+        end
     end
 end
 fclose(summaryFid); fclose(itFid);
@@ -154,7 +247,7 @@ function str = texSci(x)
     str = sprintf('$%.3f\\times10^{%d}$',mant,e);
 end
 
-function out = solveWaveNC(Ffun,Lfun,uExactFun,T,k,nt,Xcore,padExtra,tol,maxIter)
+function out = solveWaveNC(Ffun,Lfun,uExactFun,T,k,nt,Xcore,padExtra,tol,maxIter,wantNodes)
     tGrid = linspace(0,T,nt+1);
     h     = tGrid(2)-tGrid(1);
     pad   = T + padExtra;
@@ -201,6 +294,24 @@ function out = solveWaveNC(Ffun,Lfun,uExactFun,T,k,nt,Xcore,padExtra,tol,maxIter
     out.e = max(max(Err(:,coreIdx)));
     out.iters = iter;
     out.U = U;  out.x = xEval;  out.core = coreIdx;
+    
+    % If wantNodes is true, also return the full solution on a finer time grid
+    % and solution at the core points for visualization
+    if nargin > 10 && wantNodes
+        % Create finer time evaluation grid for visualization
+        nEvalT = nt*4 + 1;  % finer time grid
+        tEvalFine = linspace(0,T,nEvalT);
+        xOut = xEval(coreIdx);
+        
+        % Interpolate solution on finer time grid within the core domain
+        Uout = interp1(tGrid, U(:,coreIdx), tEvalFine, 'cubic');
+        
+        out.tEval = tEvalFine;
+        out.xOut = xOut;
+        out.Uout = Uout;
+        out.uT = U(end,coreIdx);  % solution at final time T
+        out.xT = xOut;
+    end
 end
 
 function W = supplementaryNCVolterraWeights(z,k)
@@ -251,6 +362,7 @@ function weights = lagrangeIntegralWeights(k,q)
         weights(j) = polyval(anti,q)-polyval(anti,0);
     end
 end
+
 function out = solveWaveGL(Ffun,Lfun,uExactFun,T,nBlocksT,mT,nBlocksX,mX,Xcore,padExtra,tol,maxIter,wantNodes)
     Xmax = Xcore + T + padExtra;  aX = -Xmax;  bX = Xmax;
     [Wt,tEval,tauSource] = supplementaryGaussLegendreVolterraWeights(0,T,nBlocksT,mT);
@@ -303,6 +415,9 @@ function out = solveWaveGL(Ffun,Lfun,uExactFun,T,nBlocksT,mT,nBlocksX,mX,Xcore,p
     end
     [Tg,Xg] = ndgrid(tEval,xOut);
     out.e = max(max(abs(Uout - uExactFun(Tg,Xg))));
+    out.tEval = tEval;
+    out.xOut  = xOut;
+    out.Uout  = Uout;
     if wantNodes
         out.uT = Uout(end,:);  out.xT = xOut;
     end
@@ -313,7 +428,6 @@ function [FallBlocks,CumBAll] = blockData(Fall,mX,nBlocksX,nTau,wgX,deltaX)
     BlockSums  = reshape(sum(FallBlocks.*wgX(:),1),nBlocksX,nTau);
     CumBAll    = [zeros(1,nTau); deltaX/2*cumsum(BlockSums,1)];
 end
-
 
 function [W,evalNodes,sourceNodes] = supplementaryGaussLegendreVolterraWeights(a,b,nBlocks,m)
 % (from Example_1_Supplementary_Gauss_Legendre_1D.m, unmodified)
